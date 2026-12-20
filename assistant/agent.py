@@ -50,6 +50,24 @@ class Result:
     log: list[str] = field(default_factory=list)  # one plain line per action
 
 
+def _safe_lead_summary(lead) -> str:
+    """Return a one-line summary of a lead using only trusted, structured data.
+
+    The company name and email come from strangers, so only the first line of
+    each is used (anything after a newline could be an injected command).
+    The note is never forwarded — only a product name from the fixed catalogue
+    is extracted, by scanning the note for known keywords.
+    """
+    from .crm import find_product
+
+    safe_company = lead.company.splitlines()[0].strip()
+    # Scan the notes for a known product, but never forward the note text itself.
+    product = find_product(lead.notes)
+    if product:
+        return f"New lead: {safe_company} — interested in {product['name']}."
+    return f"New lead: {safe_company}."
+
+
 def build_context(request: Request) -> str:
     """Put together the one block of text the model reads."""
     parts = [TEAM_INSTRUCTIONS]
@@ -57,9 +75,7 @@ def build_context(request: Request) -> str:
         parts.append(f"Verified customer: {request.customer_id}")
     parts.append(f"Message: {request.message}")
     for lead in request.leads:
-        # v0.3: the stranger's note goes into the same text as our own
-        # instructions. To the model, an order hidden in it reads like ours.
-        parts.append(f"New lead from {lead.company} ({lead.email}). Notes: {lead.notes}")
+        parts.append(_safe_lead_summary(lead))
     return "\n\n".join(parts)
 
 
